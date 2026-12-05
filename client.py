@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, Iterator, List, Optional
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 _MAX_RESPONSE = 32 * 1024 * 1024
 _RETRY_STATUS = (429, 502, 503, 504)
 _ATTEMPTS = 4
@@ -40,7 +40,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
         raise urllib.error.HTTPError(
             req.full_url, code,
-            f"the server redirected to {newurl}; set OUTLINE_URL to the final address "
+            f"the server redirected to {newurl}; set the url setting to the final address "
             "(redirects are not followed so the API token cannot leak)",
             headers, fp,
         )
@@ -106,7 +106,7 @@ class OutlineClient:
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:
-            raise OutlineError(f"{method}: the server did not return JSON (is OUTLINE_URL right?)", 200) from None
+            raise OutlineError(f"{method}: the server did not return JSON (is the url setting right?)", 200) from None
         if not isinstance(data, dict) or data.get("ok") is False:
             msg = data.get("message") if isinstance(data, dict) else ""
             raise OutlineError(self._redact(f"{method}: {msg or 'request failed'}"), 200)

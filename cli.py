@@ -1,9 +1,11 @@
-"""``outline-cli``: the Outline account of the active Hermes profile, from a shell.
+"""``hermes outline …``: this profile's Outline account, from a shell.
 
-For the agent's terminal and the coding sub-agents it starts (Claude Code,
-Codex, …). The account is the one ``$HERMES_HOME`` belongs to; the token is
-read from that profile's settings and never appears on a command line, in
-output or in errors. Document text goes in and out through files or stdin.
+For the operator (``setup``, ``status``) and for the agent's terminal and the
+coding sub-agents it starts (Claude Code, Codex, …). It runs inside Hermes, so
+the account is the one of the profile it runs under (``hermes -p <profile>
+outline …``, or the profile whose terminal runs it), read the same way as the
+tools read it. The key never appears on a command line, in output or in errors.
+Document text goes in and out through files or stdin.
 
 Exit codes: 0 ok · 1 Outline/API error · 2 usage · 3 the document changed since
 you read it · 4 not allowed by this agent's settings · 5 not configured.
@@ -11,7 +13,9 @@ you read it · 4 not allowed by this agent's settings · 5 not configured.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, List, Optional
@@ -21,6 +25,10 @@ from .client import VERSION, OutlineError
 from .ops import EDIT_MODES, IF_EXISTS, ConflictError, Outline, PolicyError
 
 EXIT_ERROR, EXIT_USAGE, EXIT_CONFLICT, EXIT_POLICY, EXIT_CONFIG = 1, 2, 3, 4, 5
+PLUGIN_DIR = Path(__file__).resolve().parent
+SUBAGENT_SKILL_DIR = PLUGIN_DIR / "subagent-skills" / "outline"
+SUBAGENT_SKILL_NAME = "outline-docs"
+_MARKER = "source: hermes-outline"
 
 
 def _emit(data: Any) -> None:
@@ -35,15 +43,21 @@ def _read_input(path: str) -> str:
     return Path(path).expanduser().read_text(encoding="utf-8")
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="outline-cli",
-        description="Outline for this Hermes profile (the account of $HERMES_HOME).",
-        epilog="Exit codes: 0 ok, 1 error, 2 usage, 3 changed since read, 4 not allowed, 5 not configured.",
-    )
-    sub = p.add_subparsers(dest="cmd", required=True)
+def build_parser(p: Optional[argparse.ArgumentParser] = None) -> argparse.ArgumentParser:
+    """The ``hermes outline`` command tree (on ``p``, or a standalone parser for tests)."""
+    p = p or argparse.ArgumentParser(prog="hermes outline")
+    p.description = "Outline for this Hermes profile. Use `hermes -p <profile> outline …` for another profile."
+    p.epilog = "Exit codes: 0 ok, 1 error, 2 usage, 3 changed since read, 4 not allowed, 5 not configured."
+    sub = p.add_subparsers(dest="outline_command")
 
-    s = sub.add_parser("status", help="which account, server and collections; tests the token")
+    sub.add_parser("setup", help="configure this profile's Outline account (asks for the URL, key and collections)")
+    s = sub.add_parser("install-subagent-skill",
+                       help="copy the sub-agent skill (these commands) for Claude Code / Codex")
+    s.add_argument("--dest", action="append", help="skills folder (repeatable; default ~/.claude/skills)")
+    s.add_argument("--force", action="store_true",
+                   help="replace an outline-docs skill this plugin did not install")
+
+    s = sub.add_parser("status", help="which account, server and collections; tests the key")
     s.add_argument("--json", action="store_true")
     sub.add_parser("collections", help="collections this agent may read")
     sub.add_parser("version")
@@ -107,29 +121,49 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def run(argv: Optional[List[str]] = None) -> int:
-    args = build_parser().parse_args(argv)
-    if args.cmd == "version":
+def run_args(args: argparse.Namespace) -> int:
+    cmd = getattr(args, "outline_command", None) or "status"
+    args.cmd = cmd
+    if not hasattr(args, "json"):
+        args.json = False
+    if cmd == "version":
         print(VERSION)
         return 0
+    if cmd == "setup":
+        return cmd_setup()
+    if cmd == "install-subagent-skill":
+        dests = [Path(d) for d in (args.dest or [str(Path.home() / ".claude" / "skills")])]
+        return cmd_install_subagent_skill(dests, force=args.force)
     try:
         o = Outline(account.require(), via="cli")
         return _dispatch(o, args)
     except account.ConfigError as exc:
-        print(f"outline-cli: {exc}", file=sys.stderr)
+        print(f"hermes outline: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     except PolicyError as exc:
-        print(f"outline-cli: not allowed: {exc}", file=sys.stderr)
+        print(f"hermes outline: not allowed: {exc}", file=sys.stderr)
         return EXIT_POLICY
     except ConflictError as exc:
-        print(f"outline-cli: {exc}", file=sys.stderr)
+        print(f"hermes outline: {exc}", file=sys.stderr)
         return EXIT_CONFLICT
     except OutlineError as exc:
-        print(f"outline-cli: {exc}", file=sys.stderr)
+        print(f"hermes outline: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except OSError as exc:
-        print(f"outline-cli: {exc}", file=sys.stderr)
+        print(f"hermes outline: {exc}", file=sys.stderr)
         return EXIT_ERROR
+
+
+def run(argv: Optional[List[str]] = None) -> int:
+    """Parse and run (tests)."""
+    return run_args(build_parser().parse_args(argv))
+
+
+def handle(args: argparse.Namespace) -> None:
+    """``hermes outline`` entry point. Hermes ignores a command's return value, so exit with it."""
+    rc = run_args(args)
+    if rc:
+        sys.exit(rc)
 
 
 def _dispatch(o: Outline, a: argparse.Namespace) -> int:
@@ -163,7 +197,7 @@ def _dispatch(o: Outline, a: argparse.Namespace) -> int:
     elif a.cmd == "update":
         text = _read_input(a.file) if a.file else None
         if text is None and a.title is None:
-            print("outline-cli: nothing to update: give --file PATH ('-' for stdin) and/or --title", file=sys.stderr)
+            print("hermes outline: nothing to update: give --file PATH ('-' for stdin) and/or --title", file=sys.stderr)
             return EXIT_USAGE
         find = a.find or (Path(a.find_file).expanduser().read_text(encoding="utf-8") if a.find_file else "")
         _emit(o.update(a.id, text, a.title, a.mode, a.revision, find, a.force))
@@ -197,5 +231,64 @@ def _get_all(o: Outline, doc_id: str) -> dict:
     return doc
 
 
-def main() -> None:
-    sys.exit(run())
+# --------------------------------------------------------------------------- #
+# setup
+# --------------------------------------------------------------------------- #
+def _save_secret(name: str, value: str) -> bool:
+    """Store a secret in the active profile's .env with Hermes' own writer."""
+    try:
+        from hermes_cli.config import save_env_value
+    except Exception:
+        return False
+    try:
+        save_env_value(name, value)
+        return True
+    except Exception as exc:
+        print(f"could not save {name}: {exc}", file=sys.stderr)
+        return False
+
+
+def cmd_setup() -> int:
+    ctx = account._CTX
+    if ctx is None or not callable(getattr(ctx, "set_config", None)):
+        print("hermes outline setup must run inside Hermes (`hermes [-p <profile>] outline setup`).", file=sys.stderr)
+        return EXIT_CONFIG
+    print(f"Outline account for the Hermes profile '{account.profile_name()}'")
+    print("Use an Outline user made for this agent, and an API key of that user")
+    print("(Outline: Settings -> API & Apps -> New API key).\n")
+    url = input("Outline URL (e.g. https://docs.example.com): ").strip().rstrip("/")
+    if not url.startswith(("https://", "http://")):
+        print("The URL must start with https://", file=sys.stderr)
+        return EXIT_USAGE
+    key = getpass.getpass("API key (input hidden; empty keeps the current one): ").strip()
+    collections = input("Collections the agent may use (comma-separated names; empty = all it can see): ").strip()
+    ctx.set_config("url", url)
+    ctx.set_config("collections", collections)
+    if key and not _save_secret(account.SECRET_ENV, key):
+        print(f"\nSet {account.SECRET_ENV} in this profile's .env yourself (or in the Desktop app's plugin "
+              "settings); it was not saved.", file=sys.stderr)
+        return EXIT_CONFIG
+    if not key and not account.get_secret(account.SECRET_ENV):
+        print(f"No API key yet: set {account.SECRET_ENV} before using the plugin.", file=sys.stderr)
+        return EXIT_CONFIG
+    print("\nSaved: settings in plugins.entries.outline.settings, the key as OUTLINE_API_TOKEN in this profile's "
+          ".env. Deleting stays off until you turn it on:")
+    print("  hermes config set plugins.entries.outline.settings.allow_delete true")
+    print("Testing...\n")
+    return run(["status"])
+
+
+def cmd_install_subagent_skill(dests: List[Path], force: bool = False) -> int:
+    for dest in dests:
+        target = dest.expanduser() / SUBAGENT_SKILL_NAME
+        if target.exists():
+            skill = target / "SKILL.md"
+            ours = skill.exists() and _MARKER in skill.read_text(encoding="utf-8", errors="replace")
+            if not ours and not force:
+                print(f"{target} exists and was not installed by this plugin; leaving it alone "
+                      "(re-run with --force to replace it)", file=sys.stderr)
+                return EXIT_ERROR
+            shutil.rmtree(target)
+        shutil.copytree(SUBAGENT_SKILL_DIR, target)
+        print(f"installed {target}")
+    return 0

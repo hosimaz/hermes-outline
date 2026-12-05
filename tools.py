@@ -1,8 +1,8 @@
 """Agent tools for the active profile's Outline account.
 
-``OUTLINE_TOOLS`` = all (default) | read | off. Read tools: search, list, get,
+The ``tools`` setting: all (default) | read | off. Read tools: search, list, get,
 comments, status. Write tools: create, update, move, comment, archive; delete
-only with ``OUTLINE_ALLOW_DELETE=true``. Everything read back is marked as
+only with the ``allow_delete`` setting. Everything read back is marked as
 untrusted content and size-bounded; failures are errors, never empty results.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import account
 from .client import OutlineError
-from .ops import EDIT_MODES, IF_EXISTS, ConflictError, Outline, PolicyError
+from .ops import ConflictError, Outline, PolicyError
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +75,22 @@ def _run(fn: Callable[[Outline], Any], untrusted: bool = False) -> str:
 # availability
 # --------------------------------------------------------------------------- #
 def _acct() -> Optional[account.Account]:
+    """The profile's account when it is usable: a URL and a key (tools stay hidden otherwise)."""
     try:
-        return account.resolve()
+        acct = account.resolve()
+        return acct if acct is not None and acct.has_key else None
     except Exception:  # pragma: no cover - defensive
         logger.debug("outline: could not resolve the account", exc_info=True)
         return None
+
+
+def status_available() -> bool:
+    """outline_status stays visible once a URL is set, so the agent can explain a missing key."""
+    try:
+        acct = account.resolve()
+    except Exception:  # pragma: no cover - defensive
+        return False
+    return acct is not None and acct.tool_mode in ("all", "read")
 
 
 def read_available() -> bool:
@@ -193,77 +204,13 @@ def outline_delete(args: Dict[str, Any], **_: Any) -> str:
     return _run(lambda o: o.delete(doc_id))
 
 
-# --------------------------------------------------------------------------- #
-# schemas
-# --------------------------------------------------------------------------- #
-def _schema(name: str, description: str, properties: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
-    return {"name": name, "description": description,
-            "parameters": {"type": "object", "properties": properties, "required": required}}
-
-
-_S = {"type": "string"}
-_ID = {"type": "string", "description": "Document id."}
-
-SCHEMAS = {
-    "outline_search": _schema(
-        "outline_search", "Full-text search of the Outline wiki. Returns titles, ids, URLs, collections and a "
-        "matching snippet.",
-        {"query": _S, "collection": {"type": "string", "description": "Collection name or id, to narrow the search."},
-         "limit": {"type": "integer", "description": "1-50, default 10."}}, ["query"]),
-    "outline_list": _schema(
-        "outline_list", "Without collection: the collections you may read. With collection: its documents "
-        "(optionally only the children of parent_document_id).",
-        {"collection": {"type": "string", "description": "Collection name or id."},
-         "parent_document_id": _S}, []),
-    "outline_get": _schema(
-        "outline_get", "Read a document as markdown, with its revision (needed to replace its text). Long "
-        "documents come in parts: call again with offset = next_offset.",
-        {"id": _ID, "offset": {"type": "integer"}, "max_chars": {"type": "integer"}}, ["id"]),
-    "outline_comments": _schema(
-        "outline_comments", "List a document's comments and replies (read them before editing).",
-        {"document_id": _ID, "include_resolved": {"type": "boolean", "description": "Default true."}},
-        ["document_id"]),
-    "outline_status": _schema(
-        "outline_status", "Which Outline account, server and collections this agent uses; tests the token.", {}, []),
-    "outline_create": _schema(
-        "outline_create", "Create a document. First checks for a document with exactly this title in the same "
-        "place: by default it refuses to make a duplicate (if_exists='update' replaces that one's text, "
-        "'new' makes another anyway).",
-        {"title": _S, "text": {"type": "string", "description": "Markdown."},
-         "collection": {"type": "string", "description": "Collection name or id (not needed with a parent)."},
-         "parent_document_id": {"type": "string", "description": "Create as a child of this (published) document."},
-         "publish": {"type": "boolean", "description": "Default from OUTLINE_PUBLISH (normally true)."},
-         "if_exists": {"type": "string", "enum": list(IF_EXISTS)}}, ["title"]),
-    "outline_update": _schema(
-        "outline_update", "Change a document. mode replace (default) needs base_revision = the revision from "
-        "outline_get, so edits made since are never overwritten; append/prepend add a block; patch replaces "
-        "find_text (exactly once) with text. Can also rename (title).",
-        {"id": _ID, "text": {"type": "string", "description": "Markdown."}, "title": _S,
-         "mode": {"type": "string", "enum": list(EDIT_MODES)},
-         "base_revision": {"type": "integer", "description": "The revision you read (required for replace)."},
-         "find_text": {"type": "string", "description": "patch mode: the exact text to replace."}}, ["id"]),
-    "outline_move": _schema(
-        "outline_move", "Move a document under a (published) parent document, or to a collection's top level.",
-        {"id": _ID, "parent_document_id": _S, "collection": _S}, ["id"]),
-    "outline_comment": _schema(
-        "outline_comment", "Comment on a document, on one passage (anchor_text = the exact words; add "
-        "anchor_prefix/anchor_suffix if they occur more than once), or reply to a comment (parent_comment_id).",
-        {"document_id": _ID, "text": _S, "anchor_text": _S, "anchor_prefix": _S, "anchor_suffix": _S,
-         "parent_comment_id": _S}, ["document_id", "text"]),
-    "outline_archive": _schema(
-        "outline_archive", "Archive a document (reversible from Outline's archive).", {"id": _ID}, ["id"]),
-    "outline_delete": _schema(
-        "outline_delete", "Move a document to Outline's trash. Only when the operator allows deleting.",
-        {"id": _ID}, ["id"]),
-}
-
 # (name, handler, availability, emoji)
 TOOLS: Tuple[Tuple[str, Callable[..., str], Callable[[], bool], str], ...] = (
     ("outline_search", outline_search, read_available, "🔎"),
     ("outline_list", outline_list, read_available, "📚"),
     ("outline_get", outline_get, read_available, "📄"),
     ("outline_comments", outline_comments, read_available, "💬"),
-    ("outline_status", outline_status, read_available, "📘"),
+    ("outline_status", outline_status, status_available, "📘"),
     ("outline_create", outline_create, write_available, "📝"),
     ("outline_update", outline_update, write_available, "✏️"),
     ("outline_move", outline_move, write_available, "📂"),

@@ -22,7 +22,7 @@ shell environment, errors, logs, redirects); that bypasses the collection
 allowlists, the revision check, the duplicate check or the delete switch; or
 that makes the plugin call a host other than the configured server.
 
-Out of scope: an agent with shell access reading its own key file, and people
+Out of scope: an agent with shell access reading its own profile's `.env`, and people
 who can talk to the agent asking it to use the access its Outline user has.
 The boundary is what that user may do and who can reach the agent. See *Safe
 for a production wiki* in the README.

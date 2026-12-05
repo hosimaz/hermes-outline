@@ -2,8 +2,8 @@
 
 Rules:
 
-* **Collection allowlist.** ``OUTLINE_COLLECTIONS`` (names or ids) limits what
-  may be read; ``OUTLINE_WRITE_COLLECTIONS`` (default: the same list) what may
+* **Collection allowlist.** the ``collections`` setting (names or ids) limits what
+  may be read; ``write_collections`` (default: the same list) what may
   be changed. A name that matches no collection fails closed. Operations on a
   document by id first look up its collection.
 * **No lost edits.** Replacing or patching a document needs the revision you
@@ -12,19 +12,20 @@ Rules:
 * **No duplicates.** ``create`` first looks for a document with exactly that
   title under the same parent (a listing, not ranked search) and by default
   refuses to make a second one.
-* **Writes are logged** (JSON lines, per profile) with who asked.
-* Delete is off unless ``OUTLINE_ALLOW_DELETE=true``; it moves to the trash,
+* **Writes are logged** (JSON lines, per profile) with the profile and session that asked.
+* Delete is off unless the ``allow_delete`` setting is on; it moves to the trash,
   never permanently. Public share links are not offered at all.
 """
 from __future__ import annotations
 
+import contextvars
 import datetime as _dt
 import json
 import os
-from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from .account import Account, ConfigError
+from . import env_scrub
+from .account import SECRET_ENV, Account, ConfigError, profile_name
 from .client import OutlineClient, OutlineError
 
 EDIT_MODES = ("replace", "append", "prepend", "patch")
@@ -46,28 +47,28 @@ def _now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def requester() -> Dict[str, str]:
-    """Who asked, from Hermes' session context (in-process) or its bridged env (CLI)."""
-    names = ("HERMES_SESSION_PLATFORM", "HERMES_SESSION_USER_NAME", "HERMES_SESSION_USER_ID",
-             "HERMES_SESSION_CHAT_ID", "HERMES_SESSION_PROFILE")
-    out: Dict[str, str] = {}
-    getter = None
-    try:
-        from gateway.session_context import get_session_env  # type: ignore
+_SESSION: contextvars.ContextVar[str] = contextvars.ContextVar("outline_session", default="")
 
-        getter = get_session_env
-    except Exception:
-        getter = None
-    for name in names:
-        value = ""
-        if getter is not None:
-            try:
-                value = str(getter(name, "") or "")
-            except Exception:
-                value = ""
-        value = value or os.environ.get(name, "")
+
+def set_session(session_id: str) -> contextvars.Token:
+    """The Hermes session a tool call belongs to (tool handlers receive it as ``session_id``)."""
+    return _SESSION.set(session_id or "")
+
+
+def requester() -> Dict[str, str]:
+    """Who asked: the profile and the Hermes session (its transcript names the person).
+
+    From a shell (``hermes outline …`` run by the agent or a sub-agent) Hermes also exports
+    the session's platform and user to the environment; those are recorded too."""
+    out: Dict[str, str] = {"profile": profile_name()}
+    session = _SESSION.get()
+    if session:
+        out["session"] = session
+    for name in ("HERMES_SESSION_PLATFORM", "HERMES_SESSION_USER_NAME", "HERMES_SESSION_USER_ID",
+                 "HERMES_SESSION_CHAT_ID", "HERMES_SESSION_ID"):
+        value = os.environ.get(name, "")
         if value:
-            out[name.replace("HERMES_SESSION_", "").lower()] = value
+            out[name.replace("HERMES_SESSION_", "").lower() or "session"] = value
     return out
 
 
@@ -238,7 +239,9 @@ class Outline:
         info = self.client.call("auth.info", {})["data"]
         user, team = info.get("user") or {}, info.get("team") or {}
         st: Dict[str, Any] = {
-            "url": self.acct.url, "source": self.acct.source, "hermes_home": str(self.acct.home),
+            "url": self.acct.url, "profile": self.acct.profile,
+            "settings": "plugins.entries.outline.settings in this profile's config.yaml",
+            "api_key": f"{SECRET_ENV} (this profile's secrets)",
             "user": user.get("name"), "user_email": user.get("email"), "team": team.get("name"),
             "tools": self.acct.tool_mode, "publish_new_documents": self.acct.publish,
             "delete_allowed": self.acct.allow_delete,
@@ -246,10 +249,9 @@ class Outline:
         for key, ids in (("readable_collections", self.readable_ids()), ("writable_collections", self.writable_ids())):
             st[key] = "all" if ids is None else sorted(self._collection_name(i) or i for i in ids)
         st["audit_log"] = str(self.acct.audit_path) if self.acct.audit_path else "off"
-        st["key_storage"] = "file" if self.acct.get("OUTLINE_API_TOKEN_FILE") else "value in .env"
-        if st["key_storage"] != "file":
-            st["warning"] = ("the API key is set as OUTLINE_API_TOKEN in .env; move it to a chmod-600 file and set "
-                             "OUTLINE_API_TOKEN_FILE (`hermes outline setup` does this)")
+        if env_scrub.covered() is False:
+            st["warning"] = (f"{SECRET_ENV} could not be hidden from the agent's shell in this Hermes version or "
+                             "isolation mode: commands the agent runs may see the key")
         return st
 
     # ── writes ──────────────────────────────────────────────────────────────
@@ -481,7 +483,7 @@ class Outline:
 
     def delete(self, doc_id: str) -> Dict[str, Any]:
         if not self.acct.allow_delete:
-            raise PolicyError("deleting is turned off (OUTLINE_ALLOW_DELETE); archive the document instead")
+            raise PolicyError("deleting is turned off (the outline plugin's allow_delete setting); archive the document instead")
         d = self._doc(doc_id)
         self._check(d.get("collectionId"), write=True)
         self._write("delete", "documents.delete", {"id": doc_id}, {"id": doc_id, "title": d.get("title")})

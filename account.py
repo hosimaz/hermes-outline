@@ -1,150 +1,227 @@
 """Which Outline account the active Hermes profile uses, and its settings.
 
-Every Hermes profile has its own Outline account, in that profile's ``.env``::
+Every Hermes profile has its own Outline account, read only through Hermes:
 
-    OUTLINE_URL=https://docs.example.com
-    OUTLINE_API_TOKEN_FILE=outline/token       # relative to the profile's folder
-    OUTLINE_COLLECTIONS=Engineering,Runbooks   # optional allowlist
+* **Settings** live in the profile's ``config.yaml`` under
+  ``plugins.entries.outline.settings``. ``plugin.yaml`` declares them as
+  ``config_schema``, so the Desktop app shows them as a form. The plugin reads
+  them with ``ctx.get_config``, which resolves the profile being served on every
+  call, also on a gateway that serves several profiles.
+* **The API key** is the secret ``OUTLINE_API_TOKEN`` in the profile's ``.env``
+  (or a secret source such as a vault), read with
+  ``agent.secret_scope.get_secret``: on a multiplexed gateway a profile only ever
+  sees its own value.
 
-All ``OUTLINE_*`` values come from ONE source, never a mix:
+Set them with ``hermes -p <profile> outline setup``, or by hand::
 
-1. the profile's secret scope, when the runtime installs one (authoritative);
-2. the profile's own ``HERMES_HOME/.env``, when it sets ``OUTLINE_URL``;
-3. the process environment, for the **default profile only**.
+    hermes -p ops config set plugins.entries.outline.settings.url https://docs.example.com
+    hermes -p ops config set plugins.entries.outline.settings.collections Engineering,Runbooks
+    # and OUTLINE_API_TOKEN in that profile's .env
 
-A named profile without its own ``OUTLINE_URL`` is "not configured": it never
-falls back to the environment, which belongs to whichever profile started the
-gateway. The ``outline-cli`` command applies the same rule from the agent's
-terminal, where Hermes sets ``HERMES_HOME`` to the profile being served.
-
-Standard library only: this module also runs outside Hermes (the CLI).
+A profile without its own ``url`` setting is "not configured".
 """
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
-from . import profile_env
+logger = logging.getLogger(__name__)
 
-URL = "OUTLINE_URL"
-KEYS = (
-    "OUTLINE_URL",
-    "OUTLINE_API_TOKEN",
-    "OUTLINE_API_TOKEN_FILE",
-    "OUTLINE_CA_FILE",
-    "OUTLINE_ALLOW_HTTP",
-    "OUTLINE_COLLECTIONS",
-    "OUTLINE_WRITE_COLLECTIONS",
-    "OUTLINE_TOOLS",
-    "OUTLINE_PUBLISH",
-    "OUTLINE_ALLOW_DELETE",
-    "OUTLINE_MAX_CHARS",
-    "OUTLINE_TIMEOUT",
-    "OUTLINE_AUDIT_LOG",
-)
+PLUGIN_ID = "outline"
+SECRET_ENV = "OUTLINE_API_TOKEN"
 TOOL_MODES = ("all", "read", "off")
 _TRUE = ("1", "true", "yes", "on")
+
+# Mirrors plugin.yaml's config_schema (a test keeps the two identical).
+SETTINGS: Dict[str, Dict[str, Any]] = {
+    "url": {"type": "str", "default": "", "label": "Outline URL", "required": True,
+            "description": "Base URL of the Outline wiki, e.g. https://docs.example.com"},
+    "collections": {"type": "str", "default": "", "label": "Readable collections",
+                    "description": "Collections (names or ids, comma-separated) the agent may read. "
+                                   "Empty: every collection its Outline user can see."},
+    "write_collections": {"type": "str", "default": "", "label": "Writable collections",
+                          "description": "Collections the agent may change. Empty: the readable collections."},
+    "tools": {"type": "str", "default": "all", "choices": list(TOOL_MODES), "label": "Agent tools",
+              "description": "all: read and write; read: read only; off: no tools."},
+    "publish": {"type": "bool", "default": True, "label": "Publish new documents",
+                "description": "Publish documents the agent creates; off creates drafts."},
+    "allow_delete": {"type": "bool", "default": False, "label": "Allow delete",
+                     "description": "Allow moving documents to the trash (archiving is always allowed)."},
+    "max_chars": {"type": "int", "default": 60000, "label": "Max characters",
+                  "description": "Largest piece of a document returned to the model at once."},
+    "timeout": {"type": "int", "default": 30, "label": "Timeout (seconds)",
+                "description": "Seconds per API call."},
+    "ca_file": {"type": "str", "default": "", "label": "CA file",
+                "description": "Absolute path to extra CA certificates (PEM) for a server with a private CA."},
+    "allow_http": {"type": "bool", "default": False, "label": "Allow plain http",
+                   "description": "Allow a plain-http URL that is not localhost (trusted private networks only)."},
+    "audit_log": {"type": "bool", "default": True, "label": "Audit log",
+                  "description": "Log every write in the profile's plugin-data folder."},
+    "api_token": {"type": "secret", "env": SECRET_ENV, "label": "API key",
+                  "description": "API key of the Outline user made for this agent."},
+}
 
 
 class ConfigError(Exception):
     """The profile's Outline settings are missing or invalid. Safe to show."""
 
 
+# --------------------------------------------------------------------------- #
+# Hermes routes (bound in register(); replaceable in tests)
+# --------------------------------------------------------------------------- #
+_CTX: Any = None
+
+
+def bind(ctx: Any) -> None:
+    """Remember the plugin context, whose ``get_config`` reads this plugin's settings."""
+    global _CTX
+    _CTX = ctx
+
+
+def _get_config(key: str) -> Any:
+    getter = getattr(_CTX, "get_config", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter(key, default=None)
+    except Exception:  # pragma: no cover - defensive
+        logger.debug("outline: could not read setting %s", key, exc_info=True)
+        return None
+
+
+def get_secret(name: str) -> Optional[str]:
+    """The active profile's secret, through Hermes. None when unset or unscoped."""
+    try:
+        from agent.secret_scope import get_secret as hermes_get_secret
+    except Exception:  # not running inside Hermes
+        return None
+    try:
+        value = hermes_get_secret(name, None)
+    except Exception:  # UnscopedSecretError: no profile scope while multiplexing
+        return None
+    value = None if value is None else str(value).strip()
+    return value or None
+
+
+def profile_name() -> str:
+    try:
+        return str(getattr(_CTX, "profile_name", "") or "default")
+    except Exception:  # pragma: no cover - defensive
+        return "default"
+
+
+def data_dir() -> Optional[Path]:
+    """This plugin's data folder in the active profile (survives updates and removal)."""
+    try:
+        from plugins.plugin_storage import plugin_data_dir
+    except Exception:
+        return None
+    try:
+        return Path(plugin_data_dir(PLUGIN_ID))
+    except Exception:  # pragma: no cover - defensive
+        logger.debug("outline: no plugin data dir", exc_info=True)
+        return None
+
+
+# --------------------------------------------------------------------------- #
+# The account
+# --------------------------------------------------------------------------- #
 @dataclass
 class Account:
-    home: Path
-    source: str
-    values: Dict[str, str] = field(default_factory=dict)
+    profile: str
+    values: Dict[str, Any] = field(default_factory=dict)
+    secret: Callable[[str], Optional[str]] = field(default=lambda name: get_secret(name))
 
-    def get(self, key: str, default: str = "") -> str:
+    def get(self, key: str) -> str:
         value = self.values.get(key)
-        return default if value is None else str(value).strip()
+        if value is None:
+            value = SETTINGS.get(key, {}).get("default", "")
+        if isinstance(value, (list, tuple)):
+            return ",".join(str(v) for v in value)
+        return str(value).strip()
 
-    def flag(self, key: str, default: bool) -> bool:
-        value = self.get(key)
-        return default if value == "" else value.lower() in _TRUE
+    def flag(self, key: str) -> bool:
+        value = self.values.get(key)
+        if value is None:
+            return bool(SETTINGS[key]["default"])
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in _TRUE
 
     @property
     def url(self) -> str:
-        return self.get(URL).rstrip("/")
+        return self.get("url").rstrip("/")
 
     @property
     def tool_mode(self) -> str:
-        mode = self.get("OUTLINE_TOOLS", "all").lower()
+        mode = self.get("tools").lower()
         return mode if mode in TOOL_MODES else "all"
 
     @property
     def publish(self) -> bool:
-        return self.flag("OUTLINE_PUBLISH", True)
+        return self.flag("publish")
 
     @property
     def allow_delete(self) -> bool:
-        return self.flag("OUTLINE_ALLOW_DELETE", False)
+        return self.flag("allow_delete")
 
     @property
     def max_chars(self) -> int:
-        return _int(self.get("OUTLINE_MAX_CHARS"), 60_000, 1_000, 1_000_000)
+        return _int(self.get("max_chars"), 60_000, 1_000, 1_000_000)
 
     @property
     def timeout(self) -> float:
-        return float(_int(self.get("OUTLINE_TIMEOUT"), 30, 5, 300))
+        return float(_int(self.get("timeout"), 30, 5, 300))
 
     @property
     def read_collections(self) -> List[str]:
-        return _csv(self.get("OUTLINE_COLLECTIONS"))
+        return _csv(self.get("collections"))
 
     @property
     def write_collections(self) -> List[str]:
-        explicit = _csv(self.get("OUTLINE_WRITE_COLLECTIONS"))
-        return explicit or self.read_collections
+        return _csv(self.get("write_collections")) or self.read_collections
 
     @property
     def audit_path(self) -> Optional[Path]:
-        value = self.get("OUTLINE_AUDIT_LOG", "outline/audit.log")
-        if value.lower() in ("off", "false", "0", "none"):
+        if not self.flag("audit_log"):
             return None
-        return resolve_path(self.home, value)
+        folder = data_dir()
+        return folder / "audit.log" if folder is not None else None
 
     @property
     def ca_file(self) -> Optional[str]:
-        value = self.get("OUTLINE_CA_FILE")
-        return str(resolve_path(self.home, value)) if value else None
+        value = self.get("ca_file")
+        return os.path.expanduser(value) if value else None
+
+    @property
+    def has_key(self) -> bool:
+        return bool(self.secret(SECRET_ENV))
 
     def token(self) -> str:
-        """The API token: OUTLINE_API_TOKEN_FILE (preferred) or OUTLINE_API_TOKEN."""
-        path_value = self.get("OUTLINE_API_TOKEN_FILE")
-        if path_value:
-            path = resolve_path(self.home, path_value)
-            try:
-                mode = path.stat().st_mode
-                text = path.read_text(encoding="utf-8").strip()
-            except OSError as exc:
-                raise ConfigError(f"cannot read OUTLINE_API_TOKEN_FILE {path}: {exc.strerror}") from None
-            if mode & (stat.S_IRWXG | stat.S_IRWXO):
-                raise ConfigError(f"{path} is readable by other users; run: chmod 600 {path}")
-            if not text:
-                raise ConfigError(f"{path} is empty")
-            return text
-        token = self.get("OUTLINE_API_TOKEN")
-        if not token:
-            raise ConfigError(f"missing OUTLINE_API_TOKEN_FILE or OUTLINE_API_TOKEN ({self.source})")
-        return token
+        key = self.secret(SECRET_ENV)
+        if not key:
+            raise ConfigError(
+                f"no Outline API key for the Hermes profile '{self.profile}': set {SECRET_ENV} in that profile's "
+                "secrets (`hermes outline setup`, or the plugin's settings in the Desktop app)")
+        return key
 
     def validate(self) -> None:
         url = self.url
         parsed = urlparse(url)
         if parsed.scheme not in ("https", "http") or not parsed.hostname:
-            raise ConfigError(f"OUTLINE_URL must be an http(s) URL, got {url!r}")
-        if parsed.scheme == "http" and not (_is_local(parsed.hostname) or self.flag("OUTLINE_ALLOW_HTTP", False)):
+            raise ConfigError(f"the Outline url setting must be an http(s) URL, got {url!r}")
+        if parsed.scheme == "http" and not (_is_local(parsed.hostname) or self.flag("allow_http")):
             raise ConfigError(
-                "OUTLINE_URL uses plain http, which would send the API token unencrypted. "
-                "Use https, or set OUTLINE_ALLOW_HTTP=true for a trusted private network."
-            )
+                "the Outline url setting uses plain http, which would send the API key unencrypted. "
+                "Use https, or turn on allow_http for a trusted private network.")
+        ca = self.ca_file
+        if ca and not os.path.isabs(ca):
+            raise ConfigError(f"the Outline ca_file setting must be an absolute path, got {ca!r}")
 
 
 def _is_local(host: str) -> bool:
@@ -168,49 +245,13 @@ def _int(value: str, default: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, number))
 
 
-def resolve_path(home: Path, value: str) -> Path:
-    path = Path(os.path.expanduser(value))
-    return path if path.is_absolute() else home / path
-
-
-def default_home() -> Path:
-    return Path.home() / ".hermes"
-
-
-def active_home() -> Path:
-    return profile_env.hermes_home() or default_home()
-
-
-def is_default_home(home: Path) -> bool:
-    try:
-        return home.expanduser().resolve() == default_home().resolve()
-    except OSError:  # pragma: no cover - defensive
-        return home.expanduser() == default_home()
-
-
 def resolve() -> Optional[Account]:
-    """The active profile's account, or None when this profile has none."""
-    home = active_home()
-
-    scoped: Dict[str, str] = {}
-    authoritative = False
-    for key in KEYS:
-        value, auth = profile_env.scoped(key)
-        authoritative = authoritative or auth
-        if value is not None:
-            scoped[key] = value
-    if authoritative:
-        if not (scoped.get(URL) or "").strip():
-            return None
-        return Account(home, "profile secret scope", scoped)
-
-    file_values = profile_env.dotenv()
-    if (file_values.get(URL) or "").strip():
-        return Account(home, str(home / ".env"), {k: file_values[k] for k in KEYS if k in file_values})
-
-    if is_default_home(home) and (os.environ.get(URL) or "").strip():
-        return Account(home, "process environment", {k: os.environ[k] for k in KEYS if k in os.environ})
-    return None
+    """The active profile's account, or None when this profile has no Outline URL."""
+    values = {key: _get_config(key) for key, spec in SETTINGS.items() if spec["type"] != "secret"}
+    values = {k: v for k, v in values.items() if v is not None}
+    if not str(values.get("url") or "").strip():
+        return None
+    return Account(profile_name(), values)
 
 
 def require() -> Account:
@@ -221,10 +262,6 @@ def require() -> Account:
     return acct
 
 
-def not_configured_message(home: Optional[Path] = None) -> str:
-    home = home or active_home()
-    return (
-        "Outline is not configured for this Hermes profile. Set OUTLINE_URL and "
-        f"OUTLINE_API_TOKEN_FILE (or OUTLINE_API_TOKEN) in {home / '.env'}, "
-        "or run `hermes outline setup`."
-    )
+def not_configured_message() -> str:
+    return (f"Outline is not configured for the Hermes profile '{profile_name()}'. Run `hermes outline setup` in "
+            f"that profile (or set plugins.entries.outline.settings.url and {SECRET_ENV}).")

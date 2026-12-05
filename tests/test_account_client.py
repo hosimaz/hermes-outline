@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from conftest import make_profile, use
+from conftest import make_profile, set_settings, use
 
 from hermes_outline import account
 from hermes_outline.client import OutlineClient, OutlineError
@@ -16,50 +16,45 @@ def test_each_profile_gets_its_own_account(monkeypatch, clean_env):
     root = clean_env / ".hermes" / "profiles"
     a = make_profile(root / "alpha", "https://a.example.com", "tok-a", "OUTLINE_COLLECTIONS=Eng\n")
     b = make_profile(root / "beta", "https://b.example.com", "tok-b")
-    monkeypatch.setenv("OUTLINE_URL", "https://ambient.example.com")
-    monkeypatch.setenv("OUTLINE_COLLECTIONS", "Everything")
+    monkeypatch.setenv("OUTLINE_API_TOKEN", "ambient")  # process environment: never read by the plugin
     use(monkeypatch, a)
     acct = account.require()
-    assert (acct.url, acct.token(), acct.read_collections) == ("https://a.example.com", "tok-a", ["Eng"])
+    assert (acct.url, acct.token(), acct.read_collections, acct.profile) == ("https://a.example.com", "tok-a", ["Eng"], "alpha")
     use(monkeypatch, b)
     acct = account.require()
     assert (acct.url, acct.token(), acct.read_collections) == ("https://b.example.com", "tok-b", [])
 
 
-def test_named_profile_never_borrows_the_ambient_account(monkeypatch, clean_env):
-    gamma = clean_env / ".hermes" / "profiles" / "gamma"
-    gamma.mkdir(parents=True)
-    monkeypatch.setenv("OUTLINE_URL", "https://ambient.example.com")
-    monkeypatch.setenv("OUTLINE_API_TOKEN", "ambient")
-    use(monkeypatch, gamma)
+def test_unconfigured_profile(monkeypatch, clean_env):
+    use(monkeypatch, clean_env / ".hermes" / "profiles" / "gamma")
     assert account.resolve() is None
-    with pytest.raises(account.ConfigError, match="not configured for this Hermes profile"):
+    with pytest.raises(account.ConfigError, match="not configured for the Hermes profile 'gamma'"):
         account.require()
 
 
-def test_default_profile_may_use_the_environment(monkeypatch, clean_env):
-    monkeypatch.setenv("OUTLINE_URL", "https://docs.example.com")
-    monkeypatch.setenv("OUTLINE_API_TOKEN", "t")
-    acct = account.require()
-    assert acct.source == "process environment" and acct.token() == "t"
-
-
-def test_installed_scope_is_authoritative(monkeypatch, clean_env):
-    from hermes_outline import profile_env
-
-    make_profile(clean_env / ".hermes", "https://file.example.com", "f")
-    scope = {"OUTLINE_URL": "https://scoped.example.com", "OUTLINE_API_TOKEN": "s"}
-    monkeypatch.setattr(profile_env, "scoped", lambda n: (scope.get(n), True))
-    assert account.require().url == "https://scoped.example.com"
-    scope.clear()
-    assert account.resolve() is None
-
-
-def test_token_file_must_be_private(monkeypatch, clean_env):
-    home = make_profile(clean_env / ".hermes", "https://docs.example.com", "t")
-    (home / "outline" / "token").chmod(0o644)
-    with pytest.raises(account.ConfigError, match="chmod 600"):
+def test_url_without_key(monkeypatch, clean_env):
+    use(monkeypatch, make_profile(clean_env / ".hermes" / "profiles" / "half", "https://d.example.com", ""))
+    with pytest.raises(account.ConfigError, match="OUTLINE_API_TOKEN"):
         account.require().token()
+
+
+def test_outside_hermes_there_is_no_secret(monkeypatch):
+    monkeypatch.undo()  # the real lookup: with no Hermes importable it finds nothing, never os.environ
+    monkeypatch.setenv("OUTLINE_API_TOKEN", "ambient-key")
+    assert account.get_secret("OUTLINE_API_TOKEN") is None
+
+
+def test_settings_typed_or_strings(monkeypatch, clean_env):
+    home = make_profile(clean_env / ".hermes", "https://d.example.com", "t")
+    set_settings(home, publish=False, allow_delete="true", collections=["Eng", "Ops"], audit_log=False)
+    acct = account.require()
+    assert not acct.publish and acct.allow_delete and acct.read_collections == ["Eng", "Ops"] and acct.audit_path is None
+
+
+def test_ca_file_must_be_absolute(monkeypatch, clean_env):
+    make_profile(clean_env / ".hermes", "https://d.example.com", "t", "OUTLINE_CA_FILE=certs/ca.pem\n")
+    with pytest.raises(account.ConfigError, match="absolute"):
+        account.require()
 
 
 @pytest.mark.parametrize("url, ok", [

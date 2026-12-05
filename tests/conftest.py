@@ -227,8 +227,52 @@ def no_backoff(monkeypatch):
     assert _time  # keep the import
 
 
+class FakeHermes:
+    """Stands in for Hermes: per-profile settings (config.yaml ``plugins.entries.outline.settings``),
+    per-profile secrets (``.env``), plugin data folders, and which profile is being served."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.settings = {}
+        self.secrets = {}
+        self.active = "default"
+
+    @property
+    def profile_name(self):
+        return self.active
+
+    def home(self, name):
+        return self.root / ".hermes" if name == "default" else self.root / ".hermes" / "profiles" / name
+
+    def get_config(self, key, default=None):
+        return self.settings.get(self.active, {}).get(key, default)
+
+    def set_config(self, key, value):
+        self.settings.setdefault(self.active, {})[key] = value
+
+    def get_secret(self, name):
+        return self.secrets.get(self.active, {}).get(name)
+
+    def data_dir(self):
+        path = self.home(self.active) / "plugin-data" / "outline"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+
+def hermes() -> FakeHermes:
+    """The FakeHermes bound to the plugin for the running test."""
+    from hermes_outline import account
+
+    return account._CTX
+
+
+def _profile(home: Path) -> str:
+    return "default" if home.name == ".hermes" else home.name
+
+
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch, tmp_path):
+    """A fresh FakeHermes bound to the plugin; no OUTLINE_* or session variables around."""
     for key in list(os.environ):
         if key.startswith("OUTLINE_") or key == "HERMES_HOME" or key.startswith("HERMES_SESSION_"):
             monkeypatch.delenv(key, raising=False)
@@ -236,24 +280,40 @@ def clean_env(monkeypatch, tmp_path):
     (home / ".hermes").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    from hermes_outline import profile_env
+    from hermes_outline import account
 
-    profile_env.invalidate_cache()
+    account.bind(FakeHermes(home))
+    monkeypatch.setattr(account, "get_secret", lambda name: account._CTX.get_secret(name))
+    monkeypatch.setattr(account, "data_dir", lambda: account._CTX.data_dir())
     yield home
-    profile_env.invalidate_cache()
+    account.bind(None)
+
+
+def settings_from(extra: str) -> dict:
+    """``OUTLINE_ALLOW_DELETE=true`` style lines (the old .env names) as plugin settings."""
+    out = {}
+    for line in extra.splitlines():
+        if "=" in line:
+            k, _, v = line.partition("=")
+            out[k.strip()[len("OUTLINE_"):].lower()] = v.strip()
+    return out
 
 
 def make_profile(home: Path, url: str, token: str, extra: str = "") -> Path:
-    (home / "outline").mkdir(parents=True, exist_ok=True)
-    tok = home / "outline" / "token"
-    tok.write_text(token + "\n")
-    tok.chmod(0o600)
-    (home / ".env").write_text(f"OUTLINE_URL={url}\nOUTLINE_API_TOKEN_FILE=outline/token\n" + extra)
+    """Configure the profile whose home is ``home`` (its name is the folder name)."""
+    name = _profile(home)
+    home.mkdir(parents=True, exist_ok=True)
+    hermes().settings[name] = {"url": url, **settings_from(extra)}
+    if token:
+        hermes().secrets[name] = {"OUTLINE_API_TOKEN": token}
     return home
 
 
-def use(monkeypatch, home: Path):
-    from hermes_outline import profile_env
+def set_settings(home: Path, **values) -> None:
+    """Change settings of the profile whose home is ``home``."""
+    hermes().settings.setdefault(_profile(home), {}).update(values)
 
-    monkeypatch.setenv("HERMES_HOME", str(home))
-    profile_env.invalidate_cache()
+
+def use(monkeypatch, home: Path):
+    """Serve the profile whose home is ``home``."""
+    hermes().active = _profile(home)

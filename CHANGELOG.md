@@ -3,6 +3,33 @@
 Versions follow [SemVer](https://semver.org): a new tool or setting is a minor
 version, a fix is a patch.
 
+## 2.0.0
+
+Follows Hermes' standard plugin layout and settings. Needs Hermes v0.22.5 or later.
+
+- **Settings moved** from `OUTLINE_*` lines in the profile's `.env` to the
+  profile's `config.yaml` (`plugins.entries.outline.settings`, declared as
+  `config_schema` so the Desktop app shows a form). Names lose the prefix:
+  `OUTLINE_COLLECTIONS` is `collections`, `OUTLINE_ALLOW_DELETE` is
+  `allow_delete`, and so on. `OUTLINE_AUDIT_LOG` became the switch `audit_log`;
+  the log is now in the profile's `plugin-data/outline/audit.log`.
+- **The key** is only the secret `OUTLINE_API_TOKEN`, read through Hermes
+  (`get_secret`), so vault-backed secret sources work and a multiplexed gateway
+  gives each profile only its own. `OUTLINE_API_TOKEN_FILE` and the token file
+  are gone.
+- **`outline-cli` became `hermes outline …`** (same subcommands and exit codes).
+  It runs inside Hermes as the profile of the terminal that runs it.
+  `install-cli` is gone.
+- The audit log records the profile and the Hermes session instead of reading
+  Hermes internals.
+- Tool schemas live in `schemas.py`; registration in `__init__.py`.
+- The key is also kept from sub-agents that inherit credentials (Hermes v0.22
+  keeps a precomputed copy of its strip list); `outline_status` warns when the
+  key cannot be kept out of the agent's shell (`plugins.isolation: host`).
+- Upgrade: run `hermes [-p <profile>] outline setup` once per profile, then
+  remove the old `OUTLINE_*` lines (keep `OUTLINE_API_TOKEN`) and
+  `outline/token`.
+
 ## 1.0.0
 
 First release.

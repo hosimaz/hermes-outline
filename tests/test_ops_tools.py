@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import make_profile, use
+from conftest import make_profile, set_settings, use
 
 from hermes_outline import tools
 
@@ -28,7 +28,7 @@ def call(fn, **args):
 
 
 def audit(w):
-    path = w["home"] / "outline" / "audit.log"
+    path = w["home"] / "plugin-data" / "outline" / "audit.log"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
@@ -48,22 +48,14 @@ def test_allowlist_limits_writes(wiki):
 
 
 def test_unknown_allowlisted_collection_fails_closed(wiki, monkeypatch):
-    env = wiki["home"] / ".env"
-    env.write_text(env.read_text().replace("OUTLINE_COLLECTIONS=Engineering,Ops", "OUTLINE_COLLECTIONS=Enginering"))
-    from hermes_outline import profile_env
-
-    profile_env.invalidate_cache()
+    set_settings(wiki["home"], collections="Enginering")
     out = call(tools.outline_search, query="hello")
     assert out["kind"] == "not_allowed" and "Enginering" in out["error"]
 
 
 def test_get_marks_content_and_pages(wiki, monkeypatch):
     long_id = wiki["fake"].add_doc("Long", "x" * 2500, wiki["eng"])
-    env = wiki["home"] / ".env"
-    env.write_text(env.read_text() + "OUTLINE_MAX_CHARS=1000\n")
-    from hermes_outline import profile_env
-
-    profile_env.invalidate_cache()
+    set_settings(wiki["home"], max_chars=1000)
     first = call(tools.outline_get, id=long_id)
     assert "note" in first and len(first["text"]) == 1000 and first["next_offset"] == 1000
     last = call(tools.outline_get, id=long_id, offset=2000)
@@ -221,19 +213,14 @@ def test_writes_are_audited_with_the_requester(wiki, monkeypatch):
     call(tools.outline_create, title="Fails", text="t", collection="Engineering")
     log = audit(wiki)
     assert [e["result"] for e in log] == ["ok", "failed"]
-    assert log[0]["by"] == {"platform": "rocketchat", "user_name": "alice"} and log[0]["id"]
-    assert (wiki["home"] / "outline" / "audit.log").stat().st_mode & 0o777 == 0o600
+    assert log[0]["by"] == {"profile": "alpha", "platform": "rocketchat", "user_name": "alice"} and log[0]["id"]
+    assert (wiki["home"] / "plugin-data" / "outline" / "audit.log").stat().st_mode & 0o777 == 0o600
 
 
-def test_status_warns_about_a_key_in_env(wiki, fake, monkeypatch, clean_env):
-    assert "warning" not in call(tools.outline_status)
-    env = wiki["home"] / ".env"
-    env.write_text(f"OUTLINE_URL={fake.url}\nOUTLINE_API_TOKEN=tok-a\n")
-    from hermes_outline import profile_env
-
-    profile_env.invalidate_cache()
+def test_status_names_the_profile_and_settings(wiki):
     st = call(tools.outline_status)
-    assert st["key_storage"] == "value in .env" and "OUTLINE_API_TOKEN_FILE" in st["warning"]
+    assert st["profile"] == "alpha" and "plugins.entries.outline.settings" in st["settings"]
+    assert "warning" not in st and "tok-a" not in json.dumps(st)
 
 
 def test_env_scrub_extends_hermes_sets(monkeypatch):
@@ -245,18 +232,19 @@ def test_env_scrub_extends_hermes_sets(monkeypatch):
     fake_policy = types.ModuleType("tools.environments.local_env_policy")
     fake_policy._HERMES_PROVIDER_ENV_BLOCKLIST = frozenset({"OPENAI_API_KEY"})
     fake_policy._ALWAYS_STRIP_KEYS = frozenset()
+    fake_policy._ALWAYS_STRIP_FOLDED = frozenset()
     monkeypatch.setitem(sys.modules, "tools.environments.local_env_policy", fake_policy)
+    monkeypatch.setattr(env_scrub, "_COVERED", env_scrub._COVERED)
     assert env_scrub.install()
     assert "OUTLINE_API_TOKEN" in fake_policy._HERMES_PROVIDER_ENV_BLOCKLIST
     assert "OPENAI_API_KEY" in fake_policy._HERMES_PROVIDER_ENV_BLOCKLIST
     assert "OUTLINE_API_TOKEN" in fake_policy._ALWAYS_STRIP_KEYS
+    assert "OUTLINE_API_TOKEN" in fake_policy._ALWAYS_STRIP_FOLDED
+    monkeypatch.setenv("HERMES_PLUGIN_HOST_PROCESS", "1")
+    assert not env_scrub.install() and env_scrub.covered() is False
 
 
 def test_read_only_mode(wiki, monkeypatch):
     assert tools.write_available() and tools.read_available() and not tools.delete_available()
-    env = wiki["home"] / ".env"
-    env.write_text(env.read_text() + "OUTLINE_TOOLS=read\n")
-    from hermes_outline import profile_env
-
-    profile_env.invalidate_cache()
+    set_settings(wiki["home"], tools="read")
     assert tools.read_available() and not tools.write_available()
