@@ -3,6 +3,11 @@
 Versions follow [SemVer](https://semver.org): a new tool or setting is a minor
 version, a fix is a patch.
 
+## 2.1.0
+
+- `outline_move` takes `index` (0 = first) to set a document's position among the documents next to
+  it; with only `index` it stays under its current parent and is reordered. The CLI has `move --index`.
+
 ## 2.0.1
 
 - `HERMES_PLUGINS_SHELL_SCRUB=off` in the gateway's environment turns off hiding the secrets from the

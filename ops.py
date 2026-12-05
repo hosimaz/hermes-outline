@@ -428,13 +428,23 @@ class Outline:
             _EDIT_MODE_SUPPORT[url] = supported
         return _EDIT_MODE_SUPPORT[url]
 
-    def move(self, doc_id: str, collection: str = "", parent: str = "") -> Dict[str, Any]:
-        if not collection and not parent:
-            raise PolicyError("give a target collection or parent document")
+    def move(self, doc_id: str, collection: str = "", parent: str = "",
+             index: Optional[int] = None) -> Dict[str, Any]:
+        """Move a document; ``index`` (0 = first) sets its place among the documents next to it.
+        With only ``index`` it stays under its current parent and is just reordered."""
+        if index is not None and (isinstance(index, bool) or not isinstance(index, int) or index < 0):
+            raise PolicyError("index must be a whole number, 0 or more (0 = first)")
+        if not collection and not parent and index is None:
+            raise PolicyError("give a target collection, parent document or index")
         d = self._doc(doc_id)
         self._check(d.get("collectionId"), write=True)
         body: Dict[str, Any] = {"id": doc_id}
-        if parent:
+        if not collection and not parent:
+            target = d.get("collectionId")
+            parent = d.get("parentDocumentId") or ""
+            body["collectionId"] = target
+            body["parentDocumentId"] = parent or None
+        elif parent:
             p = self._doc(parent)
             if not p.get("publishedAt"):
                 raise PolicyError("the target parent is a draft; publish it first")
@@ -446,9 +456,15 @@ class Outline:
             body["collectionId"] = target
             body["parentDocumentId"] = None
         self._check(target, write=True)
-        self._write("move", "documents.move", body, {"id": doc_id, "to_collection": target, "to_parent": parent})
+        detail: Dict[str, Any] = {"id": doc_id, "to_collection": target, "to_parent": parent}
+        if index is not None:
+            body["index"] = index
+            detail["index"] = index
+        self._write("move", "documents.move", body, detail)
         out = self._summary(self._doc(doc_id))
         out["action"] = "moved"
+        if index is not None:
+            out["index"] = index
         return out
 
     def comment(self, doc_id: str, text: str, anchor_text: str = "", anchor_prefix: str = "",

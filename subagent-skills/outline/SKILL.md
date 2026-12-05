@@ -60,6 +60,7 @@ hermes outline update <docId> --mode append --file notes.md          # add at th
 hermes outline update <docId> --mode patch --find-file old.md --file new.md   # replace one exact passage
 hermes outline update <docId> --title "New title"
 hermes outline move <docId> --parent <parentDocId>                   # nest an existing doc (update does not move)
+hermes outline move <docId> --index 0                                # reorder among its siblings (0 = first)
 ```
 
 `--find` / `--find-file` must match the markdown exactly as `get` returned it

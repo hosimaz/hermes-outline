@@ -52,7 +52,10 @@ inline comment on the document. For anything smaller than a rewrite use:
 **Structure.** Create a child page with `parent_document_id` (the parent must be
 published). To nest an existing document use `outline_move` (`outline_update`
 does not move documents). When grouping several documents under one parent,
-reuse the same parent id for every move.
+reuse the same parent id for every move. To set the order of pages, pass
+`index` (0 = first) to `outline_move`; with only `index` the page stays under
+its parent and is reordered. For a full order, move each page with index 0, 1,
+2, ... in turn.
 
 **Comment** with `outline_comment`: on the whole document, on one passage
 (`anchor_text` = the exact words as they read on the page, plain text without

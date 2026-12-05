@@ -168,6 +168,23 @@ def test_move_and_comment(wiki):
     child = call(tools.outline_create, title="Notes", text="n", collection="Engineering")["id"]
     moved = call(tools.outline_move, id=child, parent_document_id=wiki["spec"])
     assert moved["parent_document_id"] == wiki["spec"]
+    assert "index" not in wiki["fake"].docs[child]
+
+
+def test_move_sets_the_position_among_siblings(wiki):
+    child = call(tools.outline_create, title="Notes", text="n", collection="Engineering")["id"]
+    call(tools.outline_move, id=child, parent_document_id=wiki["spec"])
+    moved = call(tools.outline_move, id=child, parent_document_id=wiki["spec"], index=0)
+    assert moved["index"] == 0 and wiki["fake"].docs[child]["index"] == 0
+    # index alone: reordered in place, parent and collection kept
+    again = call(tools.outline_move, id=child, index="2")
+    d = wiki["fake"].docs[child]
+    assert again["parent_document_id"] == wiki["spec"] and d["parentDocumentId"] == wiki["spec"]
+    assert d["index"] == 2
+    assert audit(wiki)[-1]["index"] == 2
+    for bad in (-1, "first"):
+        assert call(tools.outline_move, id=child, index=bad)["kind"] in ("error", "not_allowed")
+    assert call(tools.outline_move, id=child)["kind"] == "not_allowed"
     c = call(tools.outline_comment, document_id=wiki["spec"], text="needs an index", anchor_text="SELECT")
     assert c["anchored"] is True
     listed = call(tools.outline_comments, document_id=wiki["spec"])["comments"]

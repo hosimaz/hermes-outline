@@ -177,7 +177,13 @@ def outline_move(args: Dict[str, Any], **_: Any) -> str:
     doc_id = _str(a, "id")
     if not doc_id:
         return _error("id is required")
-    return _run(lambda o: o.move(doc_id, _str(a, "collection"), _str(a, "parent_document_id")))
+    index = a.get("index")
+    if index is not None and not isinstance(index, bool):
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return _error("index must be a whole number, 0 or more (0 = first)")
+    return _run(lambda o: o.move(doc_id, _str(a, "collection"), _str(a, "parent_document_id"), index))
 
 
 def outline_comment(args: Dict[str, Any], **_: Any) -> str:

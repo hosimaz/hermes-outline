@@ -96,9 +96,10 @@ def build_parser(p: Optional[argparse.ArgumentParser] = None) -> argparse.Argume
 
     s = sub.add_parser("move", help="move a document")
     s.add_argument("id")
-    g = s.add_mutually_exclusive_group(required=True)
+    g = s.add_mutually_exclusive_group()
     g.add_argument("--parent")
     g.add_argument("--collection")
+    s.add_argument("--index", type=int, help="position among its siblings, 0 = first (alone: reorder in place)")
 
     s = sub.add_parser("comments", help="a document's comments")
     s.add_argument("id")
@@ -202,7 +203,7 @@ def _dispatch(o: Outline, a: argparse.Namespace) -> int:
         find = a.find or (Path(a.find_file).expanduser().read_text(encoding="utf-8") if a.find_file else "")
         _emit(o.update(a.id, text, a.title, a.mode, a.revision, find, a.force))
     elif a.cmd == "move":
-        _emit(o.move(a.id, a.collection or "", a.parent or ""))
+        _emit(o.move(a.id, a.collection or "", a.parent or "", a.index))
     elif a.cmd == "comments":
         _emit(o.comments(a.id, include_resolved=not a.open))
     elif a.cmd == "comment":

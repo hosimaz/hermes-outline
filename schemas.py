@@ -53,8 +53,12 @@ SCHEMAS = {
          "base_revision": {"type": "integer", "description": "The revision you read (required for replace)."},
          "find_text": {"type": "string", "description": "patch mode: the exact text to replace."}}, ["id"]),
     "outline_move": _schema(
-        "outline_move", "Move a document under a (published) parent document, or to a collection's top level.",
-        {"id": _ID, "parent_document_id": _S, "collection": _S}, ["id"]),
+        "outline_move", "Move a document under a (published) parent document, or to a collection's top level, "
+        "and/or set its position among the documents next to it (index). With only index it stays where it is "
+        "and is reordered. To put siblings in a given order, move each with index 0, 1, 2, ... in turn.",
+        {"id": _ID, "parent_document_id": _S, "collection": _S,
+         "index": {"type": "integer", "description": "Position among its siblings, 0 = first. Omit to keep "
+                   "Outline's default (last when moved to a new place)."}}, ["id"]),
     "outline_comment": _schema(
         "outline_comment", "Comment on a document, on one passage (anchor_text = the exact words; add "
         "anchor_prefix/anchor_suffix if they occur more than once), or reply to a comment (parent_comment_id).",

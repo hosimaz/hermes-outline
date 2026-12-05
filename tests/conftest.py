@@ -151,6 +151,10 @@ class FakeOutline:
         d = self._get(body["id"])
         d["collectionId"] = body.get("collectionId") or d["collectionId"]
         d["parentDocumentId"] = body.get("parentDocumentId")
+        if "index" in body:
+            d["index"] = body["index"]
+        else:
+            d.pop("index", None)
         return 200, {"ok": True, "data": {"documents": [dict(d)]}}
 
     def m_documents_archive(self, token, body):
