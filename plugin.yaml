@@ -1,0 +1,78 @@
+name: outline
+label: Outline
+kind: standalone
+version: 1.0.0
+description: >
+  Outline wiki for Hermes Agent: each profile gets its own Outline account,
+  with tools to search, read, write and comment under a collection allowlist,
+  revision-checked edits, duplicate-safe creates and an audit log, plus
+  outline-cli for coding sub-agents.
+author: Hossein Mazrooei
+provides_tools:
+  - outline_search
+  - outline_list
+  - outline_get
+  - outline_comments
+  - outline_status
+  - outline_create
+  - outline_update
+  - outline_move
+  - outline_comment
+  - outline_archive
+  - outline_delete
+# Nothing is required at install time: run `hermes outline setup` once per
+# profile. All settings are per profile, in that profile's .env.
+optional_env:
+  - name: OUTLINE_URL
+    description: "Outline base URL, e.g. https://docs.example.com"
+    prompt: "Outline URL"
+    password: false
+  - name: OUTLINE_API_TOKEN_FILE
+    description: "File holding the agent user's API key (relative to the profile folder). Preferred over OUTLINE_API_TOKEN."
+    prompt: "API key file"
+    password: false
+  - name: OUTLINE_API_TOKEN
+    description: "The agent user's API key. Use OUTLINE_API_TOKEN_FILE instead where possible."
+    prompt: "API key"
+    password: true
+    secret: true
+  - name: OUTLINE_COLLECTIONS
+    description: "Collections (names or ids, comma-separated) the agent may read. Empty: all its user can see."
+    prompt: "Readable collections"
+    password: false
+  - name: OUTLINE_WRITE_COLLECTIONS
+    description: "Collections the agent may change. Default: OUTLINE_COLLECTIONS."
+    prompt: "Writable collections"
+    password: false
+  - name: OUTLINE_TOOLS
+    description: "Agent tools: all (default) | read | off."
+    prompt: "Agent tools (all/read/off)"
+    password: false
+  - name: OUTLINE_PUBLISH
+    description: "Publish new documents (default true); false creates drafts."
+    prompt: "Publish new documents? (true/false)"
+    password: false
+  - name: OUTLINE_ALLOW_DELETE
+    description: "Allow moving documents to the trash (default false; archiving is always allowed)."
+    prompt: "Allow delete? (true/false)"
+    password: false
+  - name: OUTLINE_MAX_CHARS
+    description: "Largest piece of a document returned to the model at once (default 60000)."
+    prompt: "Max characters per read"
+    password: false
+  - name: OUTLINE_TIMEOUT
+    description: "Seconds per API call (default 30)."
+    prompt: "Timeout"
+    password: false
+  - name: OUTLINE_CA_FILE
+    description: "Extra CA certificates (PEM) for a server with a private CA."
+    prompt: "CA file"
+    password: false
+  - name: OUTLINE_ALLOW_HTTP
+    description: "Allow a plain-http OUTLINE_URL that is not localhost (default false)."
+    prompt: "Allow plain http? (true/false)"
+    password: false
+  - name: OUTLINE_AUDIT_LOG
+    description: "Where writes are logged (default outline/audit.log in the profile folder; off disables)."
+    prompt: "Audit log"
+    password: false
