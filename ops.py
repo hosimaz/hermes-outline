@@ -250,8 +250,8 @@ class Outline:
             st[key] = "all" if ids is None else sorted(self._collection_name(i) or i for i in ids)
         st["audit_log"] = str(self.acct.audit_path) if self.acct.audit_path else "off"
         if env_scrub.covered() is False:
-            st["warning"] = (f"{SECRET_ENV} could not be hidden from the agent's shell in this Hermes version or "
-                             "isolation mode: commands the agent runs may see the key")
+            st["warning"] = (f"{SECRET_ENV} is not hidden from the agent's shell ({env_scrub.reason()}): "
+                             "commands the agent runs may see the key")
         return st
 
     # ── writes ──────────────────────────────────────────────────────────────

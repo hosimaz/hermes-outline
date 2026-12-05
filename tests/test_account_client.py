@@ -171,3 +171,17 @@ def test_writes_retry_a_rate_limit():
 def test_unreachable_server_is_an_error():
     with pytest.raises(OutlineError, match="cannot reach"):
         OutlineClient("http://127.0.0.1:9", "t", sleep=lambda s: None, timeout=2).call("auth.info")
+
+
+def test_env_scrub_can_be_switched_off(monkeypatch):
+    import sys
+    mod = next(sys.modules[m] for m in list(sys.modules) if m.startswith("hermes_") and m.endswith(".env_scrub"))
+    fake = type(sys)("tools.environments.local_env_policy")
+    fake._ALWAYS_STRIP_KEYS = frozenset({"GH_TOKEN"})
+    monkeypatch.setitem(sys.modules, "tools", type(sys)("tools"))
+    monkeypatch.setitem(sys.modules, "tools.environments.local_env_policy", fake)
+    monkeypatch.setenv(mod.SWITCH_ENV, "off")
+    assert mod.install() is False and mod.covered() is False and mod.SWITCH_ENV in mod.reason()
+    assert fake._ALWAYS_STRIP_KEYS == frozenset({"GH_TOKEN"})          # nothing touched
+    monkeypatch.delenv(mod.SWITCH_ENV)
+    assert mod.install() is True and mod.SECRET_ENV_KEYS <= fake._ALWAYS_STRIP_KEYS
