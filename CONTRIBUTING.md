@@ -11,7 +11,7 @@ Thanks for helping. Bug reports, fixes and well-scoped features are welcome.
 - **The key stays out of everything.** No tool result, log line, error,
   command-line argument or child environment may carry the API key.
 - **Standard library only.** The plugin runs in Hermes' environment and as
-  `outline-cli` under any system Python 3.9+; add no dependencies.
+  `outline-cli` under any system Python 3.10+; add no dependencies.
 - **One account per profile.** Never read credentials from a source shared by
   all profiles (process environment for a named profile, per-OS-user config).
 
