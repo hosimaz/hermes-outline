@@ -265,3 +265,24 @@ def test_read_only_mode(wiki, monkeypatch):
     assert tools.write_available() and tools.read_available() and not tools.delete_available()
     set_settings(wiki["home"], tools="read")
     assert tools.read_available() and not tools.write_available()
+
+
+def test_archived_document_is_marked_and_not_changed(wiki):
+    """Outline answers a change to an archived page with a bare 403; say what it is instead."""
+    doc = wiki["fake"].docs[wiki["spec"]]
+    assert "archived" not in call(tools.outline_get, id=wiki["spec"])
+    doc["archivedAt"] = "2026-12-06T09:50:56.857Z"
+    got = call(tools.outline_get, id=wiki["spec"])
+    assert got["archived"] is True and got["archived_at"].startswith("2026-12-06")
+    before = len(wiki["fake"].requests)
+    for fn, args in ((tools.outline_update, {"mode": "patch", "find_text": "Hello", "text": "Hi"}),
+                     (tools.outline_move, {"index": 0}),
+                     (tools.outline_comment, {"text": "note"})):
+        key = "document_id" if fn is tools.outline_comment else "id"
+        out = call(fn, **{key: wiki["spec"]}, **args)
+        assert "archived" in out["error"] and "not a permission problem" in out["error"]
+    sent = [m for m, _, _ in wiki["fake"].requests[before:]]
+    assert set(sent) == {"documents.info"}          # nothing was written
+    doc["archivedAt"] = None
+    doc["deletedAt"] = "2026-12-07T00:00:00Z"
+    assert "trash" in call(tools.outline_update, id=wiki["spec"], mode="append", text="x")["error"]

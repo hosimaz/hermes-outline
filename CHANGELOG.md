@@ -3,6 +3,14 @@
 Versions follow [SemVer](https://semver.org): a new tool or setting is a minor
 version, a fix is a patch.
 
+## 2.2.2
+
+- Archived documents are now marked. Search, get and list results carry `archived: true` (and
+  `archived_at`) for an archived page, and `in_trash: true` for a trashed one.
+- Changing, moving or commenting on an archived or trashed document is refused up front with the real
+  reason. Outline answers such a call with a bare `403 Authorization error`, which the plugin reported
+  as a permission or token-scope problem, so an agent told its owner it lacked edit rights.
+
 ## 2.2.1
 
 - The profile a gateway is started as now follows the same rule as every other profile when the gateway

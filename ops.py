@@ -152,7 +152,22 @@ class Outline:
             "updated_by": (d.get("updatedBy") or {}).get("name") if isinstance(d.get("updatedBy"), dict) else None,
             "updated_by_id": (d.get("updatedBy") or {}).get("id") if isinstance(d.get("updatedBy"), dict) else None,
             "published": bool(d.get("publishedAt")),
+            **({"archived": True, "archived_at": d.get("archivedAt")} if d.get("archivedAt") else {}),
+            **({"in_trash": True} if d.get("deletedAt") else {}),
         }
+
+    @staticmethod
+    def _editable(d: Dict[str, Any]) -> None:
+        """Outline refuses every change to an archived or trashed document with a bare
+        403, which reads like a permission problem. Say what it really is."""
+        if d.get("deletedAt"):
+            raise PolicyError("this document is in the trash, so it cannot be changed; "
+                              "a person can restore it in Outline")
+        if d.get("archivedAt"):
+            raise PolicyError(f"this document is archived (since {str(d.get('archivedAt'))[:10]}), and Outline "
+                              "does not allow changing archived documents. This is not a permission problem. "
+                              "Leave it as it is (archived pages are history), or ask a person to restore it "
+                              "in Outline first")
 
     # ── reads ───────────────────────────────────────────────────────────────
     def list_collections(self) -> List[Dict[str, Any]]:
@@ -347,6 +362,7 @@ class Outline:
         if mode == "patch" and not find_text:
             raise PolicyError("patch mode needs find_text (the exact text to replace, as outline_get shows it)")
         d = self._doc(doc_id)
+        self._editable(d)
         self._check(d.get("collectionId"), write=True)
         current_rev = d.get("revision")
         current = d.get("text") or ""
@@ -437,6 +453,7 @@ class Outline:
         if not collection and not parent and index is None:
             raise PolicyError("give a target collection, parent document or index")
         d = self._doc(doc_id)
+        self._editable(d)
         self._check(d.get("collectionId"), write=True)
         body: Dict[str, Any] = {"id": doc_id}
         if not collection and not parent:
@@ -474,6 +491,7 @@ class Outline:
         if (anchor_prefix or anchor_suffix) and not anchor_text:
             raise PolicyError("anchor_prefix and anchor_suffix need anchor_text")
         d = self._doc(doc_id)
+        self._editable(d)
         self._check(d.get("collectionId"), write=True)
         body: Dict[str, Any] = {"documentId": doc_id, "text": text}
         for key, value in (("anchorText", anchor_text), ("anchorPrefix", anchor_prefix),

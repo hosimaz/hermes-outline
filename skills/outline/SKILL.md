@@ -66,6 +66,10 @@ or as a reply (`parent_comment_id`). `outline_comments` shows each comment's
 `outline_archive` hides a document reversibly. Deleting is usually turned off;
 never try to work around that.
 
+Search and get can still return archived pages. They carry `archived: true` and
+cannot be changed or commented on; that refusal is not a permission problem.
+Treat them as history: skip them, and say so in your report.
+
 ## When something fails
 
 - An error is never "the document does not exist". A failed search or read is
