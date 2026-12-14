@@ -63,6 +63,16 @@ markdown, plus `anchor_prefix`/`anchor_suffix` when they occur more than once),
 or as a reply (`parent_comment_id`). `outline_comments` shows each comment's
 `anchor_text`, the passage it is about.
 
+**Resolve what you settle.** When you answer a comment thread and your reply (or
+the edit you made for it) settles the point — the question is answered, the
+requested change is made, the decision is recorded — resolve the thread with
+`outline_resolve_comment`, giving the id of the thread's first comment, not of a
+reply. Leave it open when you only asked a question back, disagreed, gave a
+partial answer, or the commenter still has to decide something; say in your
+reply what is still open. Never resolve a thread you have not answered, and do
+not reopen one a person resolved unless they ask. `outline_comments` with
+`include_resolved: false` shows only the threads still open.
+
 `outline_archive` hides a document reversibly. Deleting is usually turned off;
 never try to work around that.
 

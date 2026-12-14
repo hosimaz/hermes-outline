@@ -3,6 +3,17 @@
 Versions follow [SemVer](https://semver.org): a new tool or setting is a minor
 version, a fix is a patch.
 
+## 2.3.0
+
+- New tool `outline_resolve_comment` (and `hermes outline resolve <commentId> [--reopen]`): marks a
+  comment thread resolved, or unresolved again. It checks the collection allowlist and refuses archived
+  documents like the other writes, refuses a reply (only a thread's first comment can be resolved), and
+  is logged in the audit log.
+- Both skills now tell the agent to resolve a thread once its reply or edit settles the point, and to
+  leave it open when something is still to decide.
+- `outline_comments` (and `comments --open`) now treats the replies of a resolved thread as resolved
+  too, so `include_resolved: false` hides whole settled threads instead of leaving their replies behind.
+
 ## 2.2.2
 
 - Archived documents are now marked. Search, get and list results carry `archived: true` (and

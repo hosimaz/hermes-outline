@@ -64,6 +64,13 @@ SCHEMAS = {
         "anchor_prefix/anchor_suffix if they occur more than once), or reply to a comment (parent_comment_id).",
         {"document_id": _ID, "text": _S, "anchor_text": _S, "anchor_prefix": _S, "anchor_suffix": _S,
          "parent_comment_id": _S}, ["document_id", "text"]),
+    "outline_resolve_comment": _schema(
+        "outline_resolve_comment", "Mark a comment thread resolved once its point has been settled (for example "
+        "after your reply or edit answered it), or open it again with reopen=true. Give the id of the thread's "
+        "first comment, not a reply.",
+        {"comment_id": {"type": "string", "description": "Comment id, from outline_comments."},
+         "reopen": {"type": "boolean", "description": "true: mark it unresolved again. Default false."}},
+        ["comment_id"]),
     "outline_archive": _schema(
         "outline_archive", "Archive a document (reversible from Outline's archive).", {"id": _ID}, ["id"]),
     "outline_delete": _schema(

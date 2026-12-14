@@ -32,6 +32,7 @@ Tested end to end against Outline 1.13.0, and run in Hermes v0.22.5 with several
 | `outline_update` | Replace (needs the revision you read), append, prepend, patch one passage, or rename. |
 | `outline_move` | Nest a document under another, move it to a collection, or set its position among its siblings. |
 | `outline_comment` | Comment on a document, on one passage, or reply. |
+| `outline_resolve_comment` | Resolve a comment thread once its point is settled, or reopen it. |
 | `outline_archive` | Archive a document (reversible). |
 | `outline_delete` | Move to the trash, only if you allow it. |
 

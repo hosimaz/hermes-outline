@@ -234,9 +234,13 @@ class Outline:
         d = self._doc(doc_id)
         self._check(d.get("collectionId"), write=False)
         out = []
-        for c in self.client.pages("comments.list", {"documentId": doc_id, "includeAnchorText": True},
-                                   max_items=max_items):
-            if c.get("resolvedAt") and not include_resolved:
+        items = list(self.client.pages("comments.list", {"documentId": doc_id, "includeAnchorText": True},
+                                       max_items=max_items))
+        # Outline marks only a thread's first comment resolved; its replies go with it.
+        done = {c.get("id") for c in items if c.get("resolvedAt")}
+        for c in items:
+            resolved = bool(c.get("resolvedAt")) or c.get("parentCommentId") in done
+            if resolved and not include_resolved:
                 continue
             author = c.get("createdBy") or {}
             out.append({
@@ -246,7 +250,7 @@ class Outline:
                 "text": _plain(c.get("data")),
                 "anchor_text": c.get("anchorText") or "",
                 "created_at": c.get("createdAt"),
-                "resolved": bool(c.get("resolvedAt")),
+                "resolved": resolved,
             })
         return out
 
@@ -508,6 +512,28 @@ class Outline:
             raise
         return {"id": c.get("id"), "document_id": doc_id, "parent_comment_id": c.get("parentCommentId"),
                 "anchored": bool(anchor_text), "action": "commented"}
+
+    def resolve_comment(self, comment_id: str, reopen: bool = False) -> Dict[str, Any]:
+        """Mark a comment thread resolved (or open it again). Only a thread's first comment can be."""
+        comment_id = (comment_id or "").strip()
+        if not comment_id:
+            raise PolicyError("comment_id is required (find it with outline_comments)")
+        c = self.client.call("comments.info", {"id": comment_id})["data"]
+        if c.get("parentCommentId"):
+            raise PolicyError("this comment is a reply; resolve its thread instead "
+                              f"(parent_comment_id {c.get('parentCommentId')})")
+        doc_id = c.get("documentId")
+        d = self._doc(doc_id)
+        self._editable(d)
+        self._check(d.get("collectionId"), write=True)
+        resolved = bool(c.get("resolvedAt"))
+        if resolved != reopen:  # already in the wanted state
+            return {"id": comment_id, "document_id": doc_id, "resolved": resolved, "action": "unchanged"}
+        action = "unresolve" if reopen else "resolve"
+        self._write(f"{action}_comment", f"comments.{action}", {"id": comment_id},
+                    {"id": comment_id, "document_id": doc_id})
+        return {"id": comment_id, "document_id": doc_id, "resolved": not reopen,
+                "action": "reopened" if reopen else "resolved"}
 
     def archive(self, doc_id: str) -> Dict[str, Any]:
         d = self._doc(doc_id)

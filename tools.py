@@ -1,7 +1,7 @@
 """Agent tools for the active profile's Outline account.
 
 The ``tools`` setting: all (default) | read | off. Read tools: search, list, get,
-comments, status. Write tools: create, update, move, comment, archive; delete
+comments, status. Write tools: create, update, move, comment, resolve_comment, archive; delete
 only with the ``allow_delete`` setting. Everything read back is marked as
 untrusted content and size-bounded; failures are errors, never empty results.
 """
@@ -196,6 +196,13 @@ def outline_comment(args: Dict[str, Any], **_: Any) -> str:
                                     _str(a, "parent_comment_id")))
 
 
+def outline_resolve_comment(args: Dict[str, Any], **_: Any) -> str:
+    comment_id = _str(args, "comment_id")
+    if not comment_id:
+        return _error("comment_id is required (find it with outline_comments)")
+    return _run(lambda o: o.resolve_comment(comment_id, bool((args or {}).get("reopen"))))
+
+
 def outline_archive(args: Dict[str, Any], **_: Any) -> str:
     doc_id = _str(args, "id")
     if not doc_id:
@@ -221,6 +228,7 @@ TOOLS: Tuple[Tuple[str, Callable[..., str], Callable[[], bool], str], ...] = (
     ("outline_update", outline_update, write_available, "✏️"),
     ("outline_move", outline_move, write_available, "📂"),
     ("outline_comment", outline_comment, write_available, "💬"),
+    ("outline_resolve_comment", outline_resolve_comment, write_available, "✅"),
     ("outline_archive", outline_archive, write_available, "🗄️"),
     ("outline_delete", outline_delete, delete_available, "🗑️"),
 )

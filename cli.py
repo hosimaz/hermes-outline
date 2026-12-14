@@ -115,6 +115,10 @@ def build_parser(p: Optional[argparse.ArgumentParser] = None) -> argparse.Argume
     s.add_argument("--anchor-suffix")
     s.add_argument("--reply-to", help="parent comment id")
 
+    s = sub.add_parser("resolve", help="mark a comment thread resolved (or --reopen it)")
+    s.add_argument("comment_id")
+    s.add_argument("--reopen", action="store_true", help="mark it unresolved again")
+
     s = sub.add_parser("archive", help="archive a document")
     s.add_argument("id")
     s = sub.add_parser("delete", help="move a document to the trash (only if allowed)")
@@ -209,6 +213,8 @@ def _dispatch(o: Outline, a: argparse.Namespace) -> int:
     elif a.cmd == "comment":
         text = a.text if a.text is not None else _read_input(a.file)
         _emit(o.comment(a.id, text, a.anchor or "", a.anchor_prefix or "", a.anchor_suffix or "", a.reply_to or ""))
+    elif a.cmd == "resolve":
+        _emit(o.resolve_comment(a.comment_id, a.reopen))
     elif a.cmd == "archive":
         _emit(o.archive(a.id))
     elif a.cmd == "delete":

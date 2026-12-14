@@ -75,6 +75,15 @@ hermes outline comment <docId> --text "Needs an index" --anchor "SELECT * FROM o
 hermes outline comment <docId> --text "Fixed in #42" --reply-to <commentId>
 ```
 
+**Resolve what you settle.** When your reply (or the change you made for it)
+settles a comment thread — the question is answered, the requested change is
+done — resolve the thread by the id of its first comment, not of a reply. Leave
+it open when you only asked back, disagreed, or something is still to decide:
+
+```bash
+hermes outline resolve <commentId>              # --reopen to mark it unresolved again
+```
+
 ## Exit codes
 
 0 ok · 1 Outline error · 2 usage · 3 changed since you read it · 4 not allowed

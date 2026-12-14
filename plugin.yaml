@@ -1,7 +1,7 @@
 name: outline
 label: Outline
 kind: standalone
-version: 2.2.2
+version: 2.3.0
 manifest_version: 2
 api_version: 1
 requires_hermes: ">=0.22.5"
@@ -24,6 +24,7 @@ provides_tools:
   - outline_update
   - outline_move
   - outline_comment
+  - outline_resolve_comment
   - outline_archive
   - outline_delete
 # Per profile: settings in that profile's config.yaml (plugins.entries.outline.settings),

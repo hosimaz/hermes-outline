@@ -197,6 +197,28 @@ def test_move_sets_the_position_among_siblings(wiki):
     assert missing["kind"] == "not_allowed" and "not found in the document" in missing["error"]
 
 
+def test_resolve_comment(wiki):
+    root = call(tools.outline_comment, document_id=wiki["spec"], text="needs an index")["id"]
+    reply = call(tools.outline_comment, document_id=wiki["spec"], text="added", parent_comment_id=root)["id"]
+    out = call(tools.outline_resolve_comment, comment_id=root)
+    assert out["resolved"] is True and out["action"] == "resolved"
+    assert audit(wiki)[-1]["action"] == "resolve_comment" and audit(wiki)[-1]["result"] == "ok"
+    assert call(tools.outline_comments, document_id=wiki["spec"], include_resolved=False)["comments"] == []
+    assert call(tools.outline_resolve_comment, comment_id=root)["action"] == "unchanged"
+    assert call(tools.outline_resolve_comment, comment_id=root, reopen=True)["action"] == "reopened"
+    assert wiki["fake"]._comment(root)["resolvedAt"] is None
+    on_reply = call(tools.outline_resolve_comment, comment_id=reply)
+    assert on_reply["kind"] == "not_allowed" and root in on_reply["error"]
+    assert call(tools.outline_resolve_comment)["kind"] == "error"
+    # outside the writable collections: refused before anything is sent
+    ops_doc = wiki["fake"].add_doc("Runbook", "r", wiki["ops"])
+    wiki["fake"].comments.append({"id": "c-ops", "documentId": ops_doc, "parentCommentId": None,
+                                  "data": "x", "createdBy": {"name": "A Human"}})
+    before = len(wiki["fake"].requests)
+    assert call(tools.outline_resolve_comment, comment_id="c-ops")["kind"] == "not_allowed"
+    assert "comments.resolve" not in [m for m, _, _ in wiki["fake"].requests[before:]]
+
+
 def test_long_lists_are_capped(wiki):
     for i in range(205):
         wiki["fake"].add_doc(f"Doc {i}", "x", wiki["eng"])

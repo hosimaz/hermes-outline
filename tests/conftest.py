@@ -182,6 +182,27 @@ class FakeOutline:
         self.comments.append(c)
         return 200, {"ok": True, "data": c}
 
+    def _comment(self, cid):
+        return next((c for c in self.comments if c["id"] == cid), None)
+
+    def m_comments_info(self, token, body):
+        c = self._comment(body["id"])
+        if c is None:
+            return 404, {"ok": False, "error": "not_found", "message": "Resource not found"}
+        return 200, {"ok": True, "data": dict(c)}
+
+    def m_comments_resolve(self, token, body):
+        c = self._comment(body["id"])
+        if c.get("parentCommentId"):
+            return 403, {"ok": False, "error": "authorization_error", "message": "Authorization error"}
+        c["resolvedAt"] = "2026-12-14T00:00:00Z"
+        return 200, {"ok": True, "data": dict(c)}
+
+    def m_comments_unresolve(self, token, body):
+        c = self._comment(body["id"])
+        c["resolvedAt"] = None
+        return 200, {"ok": True, "data": dict(c)}
+
 
 @pytest.fixture
 def fake():
