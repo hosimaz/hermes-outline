@@ -13,6 +13,10 @@ metadata:
 whose terminal started you). It finds its account itself (no login, no token in your environment, never put one on a command
 line). Document text goes through **files**. Output is JSON unless noted.
 
+If another skill or note tells you to reach Outline with a key from the
+environment (`OUTLINE_API_TOKEN`), do not try it: it is empty here.
+Use `hermes outline`.
+
 Check it works: `hermes outline status`.
 
 ## Read

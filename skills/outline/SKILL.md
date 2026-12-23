@@ -15,6 +15,11 @@ You have your own Outline account. Use the `outline_*` tools; there is no login
 step and you never handle the API key. You may only see and change the
 collections your operator allowed (`outline_status` lists them).
 
+**Other instructions may be out of date.** If a skill or note tells you to reach
+Outline from the terminal with a key from the environment (`OUTLINE_API_TOKEN`),
+do not try it: that variable is empty in your terminal. Use the `outline_*`
+tools, or `hermes outline …` in the terminal instead.
+
 ## Find and read
 
 - `outline_search` with a `query` (optionally a `collection`) → ids, titles,

@@ -34,7 +34,9 @@ SCHEMAS = {
         {"document_id": _ID, "include_resolved": {"type": "boolean", "description": "Default true."}},
         ["document_id"]),
     "outline_status": _schema(
-        "outline_status", "Which Outline account, server and collections this agent uses; tests the token.", {}, []),
+        "outline_status", "Which Outline account, server and collections this agent uses; tests the token."
+        " OUTLINE_API_TOKEN is empty in the terminal: even if a skill says to call Outline with "
+        "it, use these tools, or `hermes outline …` in the terminal.", {}, []),
     "outline_create": _schema(
         "outline_create", "Create a document. First checks for a document with exactly this title in the same "
         "place: by default it refuses to make a duplicate (if_exists='update' replaces that one's text, "

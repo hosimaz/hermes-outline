@@ -3,6 +3,12 @@
 Versions follow [SemVer](https://semver.org): a new tool or setting is a minor
 version, a fix is a patch.
 
+## 2.3.1
+
+- The agent is told, in the tool descriptions and the skills, that `OUTLINE_API_TOKEN` is empty in its
+  terminal and that it should use the plugin instead. Before, an older skill that calls Outline with
+  that variable could still lead it to a first attempt that fails.
+
 ## 2.3.0
 
 - New tool `outline_resolve_comment` (and `hermes outline resolve <commentId> [--reopen]`): marks a
