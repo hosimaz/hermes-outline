@@ -1,7 +1,7 @@
 name: outline
 label: Outline
 kind: standalone
-version: 2.3.2
+version: 2.3.3
 manifest_version: 2
 api_version: 1
 requires_hermes: ">=0.22.5"
@@ -27,6 +27,8 @@ provides_tools:
   - outline_resolve_comment
   - outline_archive
   - outline_delete
+provides_middleware:
+  - tool_execution
 # Per profile: settings in that profile's config.yaml (plugins.entries.outline.settings),
 # the API key as OUTLINE_API_TOKEN in that profile's .env. `hermes -p <profile> outline
 # setup` sets both. Nothing is required at install time.
